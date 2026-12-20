@@ -1,0 +1,75 @@
+{% extends 'base.html' %}
+{% load domgordons %}
+{% block title %}Painel da equipe — DOM GORDONS{% endblock %}
+{% block content %}
+<section class="section panel-section">
+  <p class="eyebrow">ÁREA DO BARBEIRO</p>
+  <h1>Agenda da equipe.</h1>
+  <p class="lede">Acompanhe o dia, filtre por profissional e veja os próximos atendimentos confirmados.</p>
+
+  <form method="get" class="panel-filters" aria-label="Filtros da agenda">
+    <div class="field">
+      <label for="data">Data</label>
+      <input id="data" name="data" type="date" value="{{ selected_date }}">
+    </div>
+    {% if not restrict_to_linked %}
+      <div class="field">
+        <label for="barbeiro">Profissional</label>
+        <select id="barbeiro" name="barbeiro">
+          <option value="">Todos</option>
+          {% for barber in barbers %}<option value="{{ barber.id }}" {% if barber.id == selected_barber_id %}selected{% endif %}>{{ barber.name }}</option>{% endfor %}
+        </select>
+      </div>
+    {% endif %}
+    <button class="button button-primary" type="submit">Filtrar</button>
+    <a class="button button-ghost" href="/painel/">Hoje</a>
+  </form>
+
+  <dl class="panel-stats" aria-label="Totais do dia selecionado">
+    <div><dt>{{ total_appointments }}</dt><dd>confirmados no dia</dd></div>
+    <div><dt>{{ total_revenue_cents|brl }}</dt><dd>receita prevista</dd></div>
+    <div><dt>{{ cancelled_count }}</dt><dd>cancelados no dia</dd></div>
+  </dl>
+
+  <h2>Agenda de {{ selected_date_obj|date:'d/m/Y' }}</h2>
+  {% if appointments %}
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th scope="col">Horário</th><th scope="col">Cliente</th><th scope="col">Profissional</th><th scope="col">Serviços</th><th scope="col">Status</th><th scope="col">Total</th></tr></thead>
+        <tbody>
+          {% for appointment in appointments %}
+            <tr>
+              <td><strong>{{ appointment.starts_at|date:'H:i' }}</strong><br><span class="muted">até {{ appointment.ends_at|date:'H:i' }}</span></td>
+              <td>{{ appointment.customer.get_full_name|default:appointment.customer.username }}</td>
+              <td>{{ appointment.barber.name }}</td>
+              <td>{{ appointment.service_names }}</td>
+              <td><span class="badge badge-{{ appointment.status }}">{{ appointment.get_status_display }}</span></td>
+              <td>{{ appointment.total_cents|brl }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="notice" role="status">Nenhum agendamento nesta data para o filtro escolhido.</div>
+  {% endif %}
+
+  <h2>Próximos 14 dias</h2>
+  {% if upcoming_appointments %}
+    <div class="appointment-list">
+      {% for appointment in upcoming_appointments %}
+        <article class="appointment-card">
+          <div>
+            <p class="eyebrow">{{ appointment.starts_at|date:'l · d/m/Y' }}</p>
+            <h3>{{ appointment.starts_at|date:'H:i' }} · {{ appointment.customer.get_full_name|default:appointment.customer.username }}</h3>
+            <p>{{ appointment.service_names }} com {{ appointment.barber.name }}</p>
+          </div>
+          <strong>{{ appointment.total_cents|brl }}</strong>
+        </article>
+      {% endfor %}
+    </div>
+  {% else %}
+    <div class="notice" role="status">Nenhum agendamento confirmado nos próximos 14 dias.</div>
+  {% endif %}
+</section>
+{% endblock %}

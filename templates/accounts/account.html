@@ -1,0 +1,63 @@
+{% extends 'base.html' %}
+{% load domgordons %}
+{% block title %}Minha conta — DOM GORDONS{% endblock %}
+{% block content %}
+<section class="section">
+  <p class="eyebrow">MINHA CONTA</p>
+  <h1>Olá, {{ profile.display_name|default:user.first_name|default:user.username }}.</h1>
+  <p class="lede">Acompanhe seus próximos horários e o histórico de atendimentos.</p>
+  <div class="hero-actions">
+    <a class="button button-primary" href="/agendar/">Novo agendamento</a>
+    {% if can_access_barber_panel %}<a class="button button-ghost" href="/painel/">Abrir painel da equipe</a>{% endif %}
+  </div>
+
+
+  <h2 class="account-heading">Meu perfil</h2>
+  <form method="post" class="booking-form profile-form">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="profile">
+    {{ profile_form.as_p }}
+    <button class="button button-primary" type="submit">Salvar perfil</button>
+    <a class="button button-ghost" href="{% url 'accounts:password_change' %}">Alterar senha</a>
+  </form>
+
+  <h2 class="account-heading">Próximos agendamentos</h2>
+  <div class="appointment-list">
+    {% for appointment in upcoming_appointments %}
+      <article class="appointment-card">
+        <div>
+          <p class="eyebrow">{{ appointment.starts_at|date:'l · d/m/Y' }}</p>
+          <h3>{{ appointment.starts_at|date:'H:i' }} às {{ appointment.ends_at|date:'H:i' }} · {{ appointment.barber.name }}</h3>
+          <p>{{ appointment.service_names }}</p>
+          <p class="muted">{{ appointment.get_status_display }} · {{ appointment.total_cents|brl }} · {{ appointment.duration_minutes|duration_label }}</p>
+        </div>
+        <div class="appointment-actions">
+          <a class="button button-ghost" href="{% url 'scheduling:reschedule' appointment.id %}">Remarcar</a>
+          <form method="post" action="{% url 'scheduling:cancel' appointment.id %}" onsubmit="return confirm('Cancelar este agendamento? O horário será liberado.');">
+            {% csrf_token %}
+            <button class="button button-danger" type="submit">Cancelar</button>
+          </form>
+        </div>
+      </article>
+    {% empty %}
+      <div class="notice">Você não tem agendamentos futuros. Que tal reservar o próximo?</div>
+    {% endfor %}
+  </div>
+
+  <h2 class="account-heading">Histórico</h2>
+  <div class="appointment-list">
+    {% for appointment in history_appointments %}
+      <article class="appointment-card is-history">
+        <div>
+          <p class="eyebrow">{{ appointment.starts_at|date:'d/m/Y · H:i' }}</p>
+          <h3>{{ appointment.barber.name }}</h3>
+          <p>{{ appointment.service_names }}</p>
+          <p class="muted"><span class="badge badge-{{ appointment.status }}">{{ appointment.get_status_display }}</span> · {{ appointment.total_cents|brl }}</p>
+        </div>
+      </article>
+    {% empty %}
+      <div class="notice">Nenhum atendimento anterior ou cancelado por aqui.</div>
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}

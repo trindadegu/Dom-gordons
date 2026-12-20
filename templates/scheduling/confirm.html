@@ -1,0 +1,39 @@
+{% extends 'base.html' %}
+{% load domgordons %}
+{% block title %}Revisar agendamento — DOM GORDONS{% endblock %}
+{% block content %}
+<section class="section narrow-section">
+  <p class="eyebrow">AGENDAMENTO · PASSO 2 DE 2</p>
+  <h1>Confira seus dados.</h1>
+  {% if error %}<div class="notice error" role="alert">{{ error }}</div>{% endif %}
+  {% if slot %}
+    <div class="summary review-summary">
+      <dl class="detail-list">
+        <div><dt>Profissional</dt><dd>{{ slot.barber_name }}</dd></div>
+        <div><dt>Data</dt><dd>{{ slot.starts_at_dt|date:'l, d/m/Y' }}</dd></div>
+        <div><dt>Horário</dt><dd>{{ slot.starts_at_dt|date:'H:i' }} às {{ slot.ends_at_dt|date:'H:i' }}</dd></div>
+        <div><dt>Duração</dt><dd>{{ slot.duration_minutes|duration_label }}</dd></div>
+      </dl>
+      <h2>Serviços</h2>
+      <ul class="summary-list">
+        {% for service in services %}<li><span>{{ service.name }} <small>· {{ service.duration_minutes|duration_label }}</small></span><strong>{{ service.price_cents|brl }}</strong></li>{% endfor %}
+      </ul>
+      <p class="grand-total"><span>Total</span><strong>{{ slot.total_cents|brl }}</strong></p>
+    </div>
+    {% if requires_login %}
+      <div class="notice">Entre na sua conta para confirmar este horário. Sua seleção fica guardada nesta sessão.</div>
+      <div class="hero-actions">
+        <a class="button button-primary" href="/entrar/?next=/agendar/">Entrar</a>
+        <a class="button button-ghost" href="/cadastro/">Criar conta</a>
+        <a class="button button-ghost" href="/agendar/">Voltar</a>
+      </div>
+    {% else %}
+      <form method="post" class="confirm-actions">
+        {% csrf_token %}
+        <button class="button button-primary" name="action" value="confirm">Confirmar agendamento</button>
+        <a class="button button-ghost" href="/agendar/">Escolher outro horário</a>
+      </form>
+    {% endif %}
+  {% endif %}
+</section>
+{% endblock %}

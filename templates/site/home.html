@@ -1,0 +1,98 @@
+{% extends 'base.html' %}
+{% load domgordons %}
+{% block title %}DOM GORDONS — Seu próximo corte começa com um bom horário{% endblock %}
+{% block content %}
+<section class="hero">
+  <div class="hero-copy">
+    <p class="eyebrow">BARBEARIA · CUIDADO · PRECISÃO</p>
+    <h1>Seu próximo corte começa com um bom horário.</h1>
+    <p class="lede">Escolha o serviço e o profissional. A agenda mostra somente horários realmente disponíveis, calculados no servidor.</p>
+    <div class="hero-actions">
+      <a class="button button-primary" href="/agendar/">Agendar atendimento</a>
+      <a class="button button-ghost" href="#servicos">Ver serviços</a>
+    </div>
+    <dl class="hero-stats" aria-label="Resumo do catálogo">
+      <div><dt>{{ services|length }}</dt><dd>serviços ativos</dd></div>
+      <div><dt>{{ barbers|length }}</dt><dd>profissionais</dd></div>
+      <div><dt>Online</dt><dd>agendamento em poucos passos</dd></div>
+    </dl>
+  </div>
+  <div class="hero-visual" aria-hidden="true">
+    <span class="hero-monogram">DG</span>
+    <span class="hero-rule"></span>
+    <span class="hero-caption">DOM<br>GORDONS</span>
+    <span class="hero-detail">Corte · Barba · Precisão</span>
+  </div>
+</section>
+
+<section id="servicos" class="section">
+  <div class="section-heading">
+    <div><p class="eyebrow">01 / SERVIÇOS</p><h2>Escolha seu ritual.</h2></div>
+    <p>Valores e durações vêm do catálogo cadastrado. Você pode combinar mais de um serviço no agendamento.</p>
+  </div>
+  {% if service_groups %}
+    {% for group in service_groups %}
+      <div class="service-group">
+        <h3>{{ group.category }}</h3>
+        <div class="service-grid">
+          {% for service in group.services %}
+            <article class="service-card">
+              <div>
+                <h4>{{ service.name }}</h4>
+                {% if service.description %}<p>{{ service.description }}</p>{% endif %}
+              </div>
+              <div class="service-meta">
+                <strong>{{ service.price_cents|brl }}</strong>
+                <span>{{ service.duration_minutes|duration_label }}</span>
+              </div>
+              <a href="/agendar/" aria-label="Agendar {{ service.name }}">Agendar <span aria-hidden="true">→</span></a>
+            </article>
+          {% endfor %}
+        </div>
+      </div>
+    {% endfor %}
+  {% else %}
+    <div class="notice" role="status">Nenhum serviço ativo foi cadastrado ainda. Volte em breve ou fale com a barbearia.</div>
+  {% endif %}
+</section>
+
+<section id="profissionais" class="section section-alt">
+  <div class="section-heading">
+    <div><p class="eyebrow">02 / PROFISSIONAIS</p><h2>Quem cuida do seu horário.</h2></div>
+    <p>Na agenda, você pode escolher um profissional ou deixar o sistema mostrar quem estiver disponível.</p>
+  </div>
+  {% if barbers %}
+    <div class="barber-grid">
+      {% for barber in barbers %}
+        <article class="barber-card">
+          <span class="barber-initial" aria-hidden="true">{{ barber.name|slice:':1' }}</span>
+          <h3>{{ barber.name }}</h3>
+          {% if barber.bio %}<p>{{ barber.bio }}</p>{% else %}<p>Profissional da Dom Gordons, disponível para os serviços do catálogo.</p>{% endif %}
+          <p class="muted">{{ barber.services.count }} serviço{{ barber.services.count|pluralize }} habilitado{{ barber.services.count|pluralize }}</p>
+          <a class="button button-ghost" href="/agendar/">Agendar com {{ barber.name }}</a>
+        </article>
+      {% endfor %}
+    </div>
+  {% else %}
+    <div class="notice" role="status">Nenhum profissional ativo foi cadastrado ainda.</div>
+  {% endif %}
+</section>
+
+<section class="section how-it-works">
+  <p class="eyebrow">03 / COMO FUNCIONA</p>
+  <h2>Três passos, sem fila no balcão.</h2>
+  <ol class="steps">
+    <li><span>01</span><h3>Monte o atendimento</h3><p>Selecione um ou vários serviços e, se quiser, o profissional.</p></li>
+    <li><span>02</span><h3>Escolha o horário</h3><p>Veja apenas slots livres, já considerando expediente, pausas e reservas.</p></li>
+    <li><span>03</span><h3>Confirme na conta</h3><p>Revise o resumo, confirme e acompanhe, cancele ou remarque pela sua conta.</p></li>
+  </ol>
+  <a class="button button-primary" href="/agendar/">Começar agora</a>
+</section>
+
+<section class="section address">
+  <p class="eyebrow">04 / ONDE ESTAMOS</p>
+  <h2>Visite a Dom Gordons</h2>
+  <p class="address-line">{{ address }}</p>
+  <p class="muted">Expediente demonstrativo cadastrado: segunda a sábado, das 09:00 às 19:00, com pausa das 12:00 às 13:00. Confirme o horário definitivo antes do uso real.</p>
+</section>
+{% endblock %}

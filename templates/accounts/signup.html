@@ -1,0 +1,3 @@
+{% extends 'base.html' %}
+{% block title %}Cadastro — DOM GORDONS{% endblock %}
+{% block content %}<section class="section narrow-section auth-section"><p class="eyebrow">PRIMEIRO ACESSO</p><h1>Crie sua conta.</h1><p class="lede">Seus agendamentos ficarão disponíveis em um só lugar.</p><form method="post" class="booking-form auth-form">{% csrf_token %}{{ form.as_p }}<button class="button button-primary" type="submit">Criar cadastro</button></form><p>Já tem uma conta? <a href="/entrar/">Entrar</a></p></section>{% endblock %}

@@ -1,0 +1,27 @@
+{% extends 'base.html' %}
+{% load domgordons %}
+{% block title %}Agendamento confirmado — DOM GORDONS{% endblock %}
+{% block content %}
+<section class="section narrow-section">
+  <p class="eyebrow">CONFIRMADO</p>
+  <h1>Seu horário está reservado.</h1>
+  <p class="lede">Guarde o resumo abaixo. Você pode cancelar ou remarcar pela sua conta enquanto o horário estiver no futuro.</p>
+  <div class="summary review-summary">
+    <dl class="detail-list">
+      <div><dt>Profissional</dt><dd>{{ appointment.barber.name }}</dd></div>
+      <div><dt>Data</dt><dd>{{ appointment.starts_at|date:'l, d/m/Y' }}</dd></div>
+      <div><dt>Horário</dt><dd>{{ appointment.starts_at|date:'H:i' }} às {{ appointment.ends_at|date:'H:i' }}</dd></div>
+      <div><dt>Status</dt><dd>{{ appointment.get_status_display }}</dd></div>
+    </dl>
+    <h2>Serviços</h2>
+    <ul class="summary-list">
+      {% for item in appointment.services.all %}<li><span>{{ item.service_name }}</span><strong>{{ item.price_cents|brl }}</strong></li>{% endfor %}
+    </ul>
+    <p class="grand-total"><span>Total</span><strong>{{ appointment.total_cents|brl }}</strong></p>
+  </div>
+  <div class="hero-actions">
+    <a class="button button-primary" href="/conta/">Ir para minha conta</a>
+    <a class="button button-ghost" href="/">Voltar ao início</a>
+  </div>
+</section>
+{% endblock %}

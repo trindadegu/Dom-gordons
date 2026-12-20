@@ -1,0 +1,86 @@
+{% extends 'base.html' %}
+{% load domgordons %}
+{% block title %}Agendar — DOM GORDONS{% endblock %}
+{% block content %}
+<section class="section booking-intro">
+  <p class="eyebrow">AGENDAMENTO · PASSO 1 DE 2</p>
+  <h1>Escolha seu serviço.</h1>
+  <p class="lede">Selecione os serviços, o profissional e a data. Os horários livres aparecem logo abaixo.</p>
+  {% if error %}<div class="notice error" role="alert">{{ error }}</div>{% endif %}
+
+  <div class="booking-layout">
+    <form method="post" class="booking-form" aria-describedby="booking-help">
+      {% csrf_token %}
+      <p id="booking-help" class="muted">Você pode marcar mais de um serviço; duração e total são somados automaticamente.</p>
+      {% for group in service_groups %}
+        <fieldset>
+          <legend>{{ group.category }}</legend>
+          <div class="choice-grid">
+          {% for service in group.services %}
+            <label class="choice">
+              <input type="checkbox" name="service_ids" value="{{ service.id }}" {% if service.id in selected_service_ids %}checked{% endif %}>
+              <span class="choice-copy"><strong>{{ service.name }}</strong><small>{{ service.duration_minutes|duration_label }}</small></span>
+              <span class="choice-price">{{ service.price_cents|brl }}</span>
+            </label>
+          {% endfor %}
+          </div>
+        </fieldset>
+      {% empty %}
+        <div class="notice" role="status">Nenhum serviço ativo foi cadastrado.</div>
+      {% endfor %}
+
+      <div class="form-grid">
+        <div class="field">
+          <label for="barber_id">Profissional</label>
+          <select id="barber_id" name="barber_id">
+            <option value="">Qualquer profissional disponível</option>
+            {% for barber in barbers %}<option value="{{ barber.id }}" {% if barber.id == selected_barber_id %}selected{% endif %}>{{ barber.name }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label for="date">Data</label>
+          <input id="date" name="date" type="date" value="{{ selected_date }}" min="{{ min_date }}" required>
+        </div>
+      </div>
+      <button class="button button-primary" type="submit" name="action" value="preview">Ver horários disponíveis</button>
+    </form>
+
+    <aside class="summary sticky-summary" aria-label="Resumo da seleção">
+      <p class="eyebrow">SUA SELEÇÃO</p>
+      {% if selected_services %}
+        <ul class="summary-list">
+          {% for service in selected_services %}<li><span>{{ service.name }}</span><strong>{{ service.price_cents|brl }}</strong></li>{% endfor %}
+        </ul>
+        <dl class="summary-totals">
+          <div><dt>Duração</dt><dd>{{ selected_duration_minutes|duration_label }}</dd></div>
+          <div><dt>Total</dt><dd>{{ selected_total_cents|brl }}</dd></div>
+        </dl>
+      {% else %}
+        <p class="muted">Nenhum serviço selecionado ainda.</p>
+      {% endif %}
+      <p class="muted small">A disponibilidade é recalculada no servidor ao confirmar.</p>
+    </aside>
+  </div>
+
+  {% if searched and slots %}
+    <div class="slots" aria-labelledby="slots-title">
+      <h2 id="slots-title">Horários disponíveis</h2>
+      <p class="muted">Toque em um horário para revisar antes de confirmar.</p>
+      <form method="post" class="slot-form">
+        {% csrf_token %}
+        {% for id in selected_service_ids %}<input type="hidden" name="service_ids" value="{{ id }}">{% endfor %}
+        <input type="hidden" name="barber_id" value="{{ selected_barber_id|default:'' }}">
+        <input type="hidden" name="date" value="{{ selected_date }}">
+        <input type="hidden" name="action" value="preview">
+        {% for slot in slots %}
+          <button class="slot" type="submit" name="starts_at" value="{{ slot.starts_at_dt|date:'H:i' }}" aria-label="Escolher {{ slot.starts_at_dt|date:'H:i' }} com {{ slot.barber_name }}">
+            <strong>{{ slot.starts_at_dt|date:'H:i' }}</strong><span>{{ slot.barber_name }}</span><small>até {{ slot.ends_at_dt|date:'H:i' }}</small>
+          </button>
+        {% endfor %}
+      </form>
+    </div>
+  {% elif searched and not error %}
+    <div class="notice" role="status">Não há horários disponíveis nessa data. Escolha outra data ou profissional.</div>
+  {% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,41 @@
+{% load static %}
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Dom Gordons — barbearia e agendamento.">
+  <title>{% block title %}DOM GORDONS{% endblock %}</title>
+  <link rel="stylesheet" href="{% static 'css/site.css' %}">
+</head>
+<body>
+  <a class="skip-link" href="#conteudo">Ir para o conteúdo</a>
+  <header class="site-header">
+    <a class="brand" href="/" aria-label="Dom Gordons, página inicial"><span class="brand-mark" aria-hidden="true">DG</span><span>DOM GORDONS</span></a>
+    <nav aria-label="Navegação principal">
+      <a href="/#servicos">Serviços</a>
+      <a href="/#profissionais">Profissionais</a>
+      <a class="nav-cta" href="/agendar/">Agendar</a>
+      {% if can_access_barber_panel %}<a href="/painel/">Painel</a>{% endif %}
+      {% if user.is_authenticated %}
+        <a href="/conta/">Minha conta</a>
+        <form class="logout-form" method="post" action="/sair/">{% csrf_token %}<button type="submit">Sair</button></form>
+      {% else %}
+        <a href="/entrar/">Entrar</a>
+      {% endif %}
+    </nav>
+  </header>
+  <main id="conteudo">
+    {% if messages %}
+      <div class="messages" aria-live="polite">
+        {% for message in messages %}<p class="notice {{ message.tags }}">{{ message }}</p>{% endfor %}
+      </div>
+    {% endif %}
+    {% block content %}{% endblock %}
+  </main>
+  <footer class="site-footer">
+    <span>DOM GORDONS</span>
+    <span>{{ address|default:'R. Caiçara do Rio do Vento, 322 - Parque Cisper' }}</span>
+  </footer>
+</body>
+</html>
