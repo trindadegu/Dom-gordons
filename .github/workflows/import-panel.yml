@@ -1,0 +1,46 @@
+name: Import agent panel package
+on:
+  push:
+    paths:
+      - 'dom_gordons_django-agente-painel.zip'
+permissions:
+  contents: write
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract package
+        run: |
+          unzip -o dom_gordons_django-agente-painel.zip -d /tmp/import
+          test -f /tmp/import/manage.py
+          find /tmp/import -name '.env' -delete
+          find /tmp/import -name '*.sqlite3' -delete
+          rsync -a --exclude='.git/' --exclude='__pycache__/' --exclude='*.pyc' --exclude='vercel.json' /tmp/import/ ./
+          python3 -c "import json; d=json.load(open('vercel.json')); d['buildCommand']='python manage.py migrate --noinput && python manage.py seed_demo && python manage.py create_generic_barber'; json.dump(d, open('vercel.json','w'))"
+          rm -f dom_gordons_django-agente-painel.zip .github/workflows/import-panel.yml
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate Django app
+        env:
+          DJANGO_SECRET_KEY: ci-only-not-a-real-secret-key-for-validation-1234567890
+          AGENT_INTERNAL_TOKEN: ci-only-token
+          AGENT_WEBHOOK_SECRET: ci-only-webhook-secret
+          BARBER_GENERIC_PASSWORD: ci-only-generic-password
+        run: |
+          pip install -r requirements.txt
+          python manage.py check
+          python manage.py migrate --noinput
+          python manage.py seed_demo
+          python manage.py create_generic_barber
+          python manage.py test
+          rm -f db.sqlite3
+      - name: Commit imported code
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git status --short
+          git commit -m 'Fix agent context and barber panel'
+          git push
