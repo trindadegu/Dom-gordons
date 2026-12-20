@@ -98,6 +98,58 @@ def available_slots(day: date, service_ids: list[int], barber_id: int | None = N
                     "total_cents": sum(item.price_cents for item in services),
                 })
             cursor += timedelta(minutes=step_minutes)
+    return sorted(result, key=lambda slot: (slot["starts_at_dt"], slot["barber_name"]))
+
+
+def check_slot(day: date, starts_at: time, duration_minutes: int, barber,
+               now: datetime | None = None,
+               exclude_appointment_id: int | None = None) -> dict:
+    """Verifica um horário exato no banco e explica por que está livre/ocupado.
+
+    Diferente de ``available_slots`` (grade de sugestões), aceita qualquer
+    minuto, ex.: 09:40 ou 09:45, e consulta agendamentos confirmados,
+    folgas/bloqueios, pausa e expediente reais daquele barbeiro.
+    """
+    start = _as_local(day, starts_at)
+    end = start + timedelta(minutes=duration_minutes)
+    result = {"available": False, "reason": "unavailable", "starts_at_dt": start,
+              "ends_at_dt": end, "barber_id": barber.id, "barber_name": barber.name,
+              "duration_minutes": duration_minutes}
+    now = now or timezone.now()
+    if start <= now:
+        result["reason"] = "past"
+        return result
+    if start < now + timedelta(minutes=getattr(settings, "BOOKING_MIN_LEAD_MINUTES", 0)):
+        result["reason"] = "lead_time"
+        return result
+    hours = WorkingHours.objects.filter(barber=barber, weekday=day.weekday(), is_open=True).first()
+    if not hours:
+        result["reason"] = "closed"
+        return result
+    if starts_at < hours.opens_at or end > _as_local(day, hours.closes_at):
+        result["reason"] = "outside_hours"
+        return result
+    if hours.break_start and hours.break_end and overlaps(
+        start, end, _as_local(day, hours.break_start), _as_local(day, hours.break_end)
+    ):
+        result["reason"] = "break"
+        return result
+    if BarberTimeOff.objects.filter(
+        barber=barber, starts_at__lt=end, ends_at__gt=start
+    ).exists():
+        result["reason"] = "time_off"
+        return result
+    booked_qs = Appointment.objects.filter(
+        barber=barber, status=Appointment.Status.CONFIRMED,
+        starts_at__lt=end, ends_at__gt=start,
+    )
+    if exclude_appointment_id:
+        booked_qs = booked_qs.exclude(id=exclude_appointment_id)
+    if booked_qs.exists():
+        result["reason"] = "occupied"
+        return result
+    result.update({"available": True, "reason": "available",
+                   "starts_at": start.isoformat(), "ends_at": end.isoformat()})
     return result
 
 

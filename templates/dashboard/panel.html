@@ -5,7 +5,7 @@
 <section class="section panel-section">
   <p class="eyebrow">ÁREA DO BARBEIRO</p>
   <h1>Agenda da equipe.</h1>
-  <p class="lede">Acompanhe o dia, filtre por profissional e veja os próximos atendimentos confirmados.</p>
+  <p class="lede">Acompanhe o dia, confirme/conclua/cancele/remarque, bloqueie horários e responda quem chamou pelo agente.</p>
 
   <form method="get" class="panel-filters" aria-label="Filtros da agenda">
     <div class="field">
@@ -28,30 +28,111 @@
   <dl class="panel-stats" aria-label="Totais do dia selecionado">
     <div><dt>{{ total_appointments }}</dt><dd>confirmados no dia</dd></div>
     <div><dt>{{ total_revenue_cents|brl }}</dt><dd>receita prevista</dd></div>
-    <div><dt>{{ cancelled_count }}</dt><dd>cancelados no dia</dd></div>
+    <div><dt>{{ completed_count }}</dt><dd>concluídos</dd></div>
+    <div><dt>{{ cancelled_count }}</dt><dd>cancelados</dd></div>
+    <div><dt>{{ no_show_count }}</dt><dd>não compareceram</dd></div>
+    <div><dt>{{ open_handoffs_count }}</dt><dd>atendimentos do agente abertos</dd></div>
   </dl>
 
   <h2>Agenda de {{ selected_date_obj|date:'d/m/Y' }}</h2>
   {% if appointments %}
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th scope="col">Horário</th><th scope="col">Cliente</th><th scope="col">Profissional</th><th scope="col">Serviços</th><th scope="col">Status</th><th scope="col">Total</th></tr></thead>
-        <tbody>
-          {% for appointment in appointments %}
-            <tr>
-              <td><strong>{{ appointment.starts_at|date:'H:i' }}</strong><br><span class="muted">até {{ appointment.ends_at|date:'H:i' }}</span></td>
-              <td>{{ appointment.customer.get_full_name|default:appointment.customer.username }}</td>
-              <td>{{ appointment.barber.name }}</td>
-              <td>{{ appointment.service_names }}</td>
-              <td><span class="badge badge-{{ appointment.status }}">{{ appointment.get_status_display }}</span></td>
-              <td>{{ appointment.total_cents|brl }}</td>
-            </tr>
-          {% endfor %}
-        </tbody>
-      </table>
+    <div class="appointment-list">
+      {% for appointment in appointments %}
+        <article class="appointment-card panel-appointment">
+          <div>
+            <p class="eyebrow">{{ appointment.starts_at|date:'H:i' }}–{{ appointment.ends_at|date:'H:i' }} · {{ appointment.barber.name }}</p>
+            <h3>{{ appointment.customer.get_full_name|default:appointment.customer.username }}</h3>
+            <p>{{ appointment.service_names }} · <span class="badge badge-{{ appointment.status }}">{{ appointment.get_status_display }}</span></p>
+            <div class="panel-actions">
+              {% if appointment.whatsapp_url %}
+                <a class="button button-ghost" href="{{ appointment.whatsapp_url }}" target="_blank" rel="noopener">Chamar cliente no WhatsApp</a>
+              {% endif %}
+              <form method="post" action="{% url 'dashboard:appointment_action' appointment.id %}">
+                {% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
+                {% if appointment.status == 'confirmed' %}
+                  <button class="button button-ghost" name="action" value="complete" type="submit">Concluir</button>
+                  <button class="button button-ghost" name="action" value="no_show" type="submit">Não compareceu</button>
+                  <button class="button button-ghost" name="action" value="cancel" type="submit">Cancelar</button>
+                {% elif appointment.status == 'cancelled' %}
+                  <button class="button button-primary" name="action" value="confirm" type="submit">Reconfirmar</button>
+                {% endif %}
+              </form>
+              {% if appointment.status == 'confirmed' %}
+              <form method="post" action="{% url 'dashboard:appointment_action' appointment.id %}" class="panel-reschedule">
+                {% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <input type="hidden" name="action" value="reschedule">
+                <label>Remarcar para <input type="datetime-local" name="novo_inicio" required></label>
+                <button class="button button-ghost" type="submit">Remarcar</button>
+              </form>
+              {% endif %}
+            </div>
+          </div>
+          <strong>{{ appointment.total_cents|brl }}</strong>
+        </article>
+      {% endfor %}
     </div>
   {% else %}
     <div class="notice" role="status">Nenhum agendamento nesta data para o filtro escolhido.</div>
+  {% endif %}
+
+  <h2>Bloquear horário / folga</h2>
+  <p class="muted">Ex.: médico às 16h. O horário bloqueado some da agenda do site e do agente.</p>
+  <form method="post" action="{% url 'dashboard:create_block' %}" class="panel-filters">
+    {% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
+    {% if not restrict_to_linked %}
+      <div class="field"><label for="bloqueio-barbeiro">Profissional</label>
+        <select id="bloqueio-barbeiro" name="barbeiro" required>
+          {% for barber in barbers %}<option value="{{ barber.id }}" {% if barber.id == selected_barber_id %}selected{% endif %}>{{ barber.name }}</option>{% endfor %}
+        </select></div>
+    {% endif %}
+    <div class="field"><label for="bloqueio-data">Data</label>
+      <input id="bloqueio-data" name="data" type="date" value="{{ selected_date }}" required></div>
+    <div class="field"><label for="bloqueio-inicio">Início</label>
+      <input id="bloqueio-inicio" name="inicio" type="time" required></div>
+    <div class="field"><label for="bloqueio-fim">Fim</label>
+      <input id="bloqueio-fim" name="fim" type="time" required></div>
+    <div class="field"><label for="bloqueio-motivo">Motivo (privado)</label>
+      <input id="bloqueio-motivo" name="motivo" type="text" maxlength="200" placeholder="Ex.: médico"></div>
+    <button class="button button-primary" type="submit">Bloquear horário</button>
+  </form>
+  {% if blocks %}
+    <div class="appointment-list">
+      {% for block in blocks %}
+        <article class="appointment-card">
+          <div>
+            <p class="eyebrow">{{ block.starts_at|date:'d/m/Y H:i' }}–{{ block.ends_at|date:'H:i' }} · {{ block.barber.name }}</p>
+            <p>{{ block.reason|default:'Horário bloqueado' }}</p>
+          </div>
+          <form method="post" action="{% url 'dashboard:delete_block' block.id %}">
+            {% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
+            <button class="button button-ghost" type="submit">Liberar</button>
+          </form>
+        </article>
+      {% endfor %}
+    </div>
+  {% endif %}
+
+  <h2>Conversas do agente aguardando equipe</h2>
+  {% if handoffs %}
+    <div class="appointment-list">
+      {% for handoff in handoffs %}
+        <article class="appointment-card">
+          <div>
+            <p class="eyebrow">{{ handoff.created_at|date:'d/m/Y H:i' }} · {{ handoff.get_priority_display }} · {{ handoff.get_status_display }}</p>
+            <h3>{{ handoff.reason }}</h3>
+            <p>{{ handoff.summary }}</p>
+            {% if handoff.customer %}<p class="muted">Cliente: {{ handoff.customer.get_full_name|default:handoff.customer.username }}</p>{% endif %}
+          </div>
+          <form method="post" action="{% url 'dashboard:handoff_action' handoff.id %}" class="panel-actions">
+            {% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
+            <button class="button button-ghost" name="status" value="in_progress" type="submit">Assumir</button>
+            <button class="button button-primary" name="status" value="resolved" type="submit">Resolver</button>
+          </form>
+        </article>
+      {% endfor %}
+    </div>
+  {% else %}
+    <div class="notice" role="status">Nenhum atendimento do agente aguardando.</div>
   {% endif %}
 
   <h2>Próximos 14 dias</h2>
@@ -63,6 +144,9 @@
             <p class="eyebrow">{{ appointment.starts_at|date:'l · d/m/Y' }}</p>
             <h3>{{ appointment.starts_at|date:'H:i' }} · {{ appointment.customer.get_full_name|default:appointment.customer.username }}</h3>
             <p>{{ appointment.service_names }} com {{ appointment.barber.name }}</p>
+            {% if appointment.whatsapp_url %}
+              <p><a href="{{ appointment.whatsapp_url }}" target="_blank" rel="noopener">Chamar cliente no WhatsApp</a></p>
+            {% endif %}
           </div>
           <strong>{{ appointment.total_cents|brl }}</strong>
         </article>

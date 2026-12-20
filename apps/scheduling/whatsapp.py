@@ -40,3 +40,20 @@ def slot_whatsapp_url(barber, slot, services):
         f"às {starts:%H:%M} na Dom Gordons. Pode me ajudar?"
     )
     return barber_whatsapp_url(barber, message)
+
+
+def customer_whatsapp_url(appointment):
+    """Link para a equipe chamar o cliente, só se ele cadastrou telefone."""
+    profile = getattr(appointment.customer, "customer_profile", None)
+    number = whatsapp_digits(getattr(profile, "phone", ""))
+    if not number:
+        return ""
+    starts = timezone.localtime(appointment.starts_at)
+    services = ", ".join(item.service_name for item in appointment.services.all())
+    name = appointment.customer.get_full_name() or appointment.customer.username
+    message = (
+        f"Olá, {name}! Aqui é da Dom Gordons, sobre seu agendamento de {services} "
+        f"em {starts:%d/%m/%Y} às {starts:%H:%M} com {appointment.barber.name}. "
+        "Podemos confirmar?"
+    )
+    return f"https://wa.me/{number}?text={quote(message)}"

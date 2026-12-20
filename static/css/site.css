@@ -171,3 +171,9 @@ html{scroll-behavior:auto}
   .chat-widget{right:.7rem;bottom:.7rem}
   .chat-panel{width:calc(100vw - 1.4rem)}
 }
+.panel-actions{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;margin-top:.9rem}
+.panel-actions form{display:flex;flex-wrap:wrap;gap:.6rem}
+.panel-reschedule label{display:flex;gap:.5rem;align-items:center;color:var(--muted)}
+.panel-reschedule input{background:var(--graphite);color:var(--ivory);border:1px solid var(--line);padding:.65rem;font:inherit;color-scheme:dark}
+.panel-appointment{align-items:flex-start}
+.badge-no_show{border-color:var(--danger);color:#f0c5ba}

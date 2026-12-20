@@ -26,7 +26,7 @@ from django.views.decorators.http import require_POST
 
 from apps.catalog.models import Barber, Service, WorkingHours
 from apps.scheduling.models import Appointment, AppointmentService
-from apps.scheduling.services import available_slots, has_minimum_lead, lead_time_label
+from apps.scheduling.services import available_slots, check_slot, has_minimum_lead, lead_time_label
 from apps.scheduling.whatsapp import barber_whatsapp_url
 
 SAO_PAULO = ZoneInfo("America/Sao_Paulo")
@@ -132,7 +132,7 @@ def parse_date_pt(message, now=None, requested_time=None):
             parsed = _safe_date(year + 1, month, day)
         return parsed
 
-    match = re.search(r"\bdia\s+(\d{1,2})\b", text)
+    match = re.search(r"\b(?:dia|dai|dya|dja|di)\s*(\d{1,2})\b", text) or re.search(r"\b(?:no|pro|para o)\s+(\d{1,2})\b(?!\s*[:h])", text)
     if match:
         day = int(match.group(1))
         year, month = today.year, today.month
@@ -229,6 +229,31 @@ def _mentioned_barber(message, barbers):
         if re.search(rf"\b{re.escape(_norm(barber.name))}\b", text):
             return barber
     return None
+
+
+ANY_BARBER_WORDS = ("qualquer um", "qualquer barbeiro", "qualquer profissional",
+                    "tanto faz", "sem preferencia", "qualquer dos dois", "qualquer")
+
+
+def _wants_any_barber(message):
+    text = _norm(message)
+    return any(word in text for word in ANY_BARBER_WORDS)
+
+
+def _barber_question(barbers):
+    names = " ou ".join(item.name for item in barbers)
+    return f"Você prefere com {names}, ou qualquer um dos dois serve?"
+
+
+REASON_LABELS = {
+    "occupied": "já existe agendamento confirmado nesse horário",
+    "time_off": "o barbeiro está com esse horário bloqueado/folga",
+    "break": "é o horário de pausa",
+    "outside_hours": "está fora do expediente",
+    "closed": "a barbearia não abre nesse dia",
+    "past": "esse horário já passou",
+    "lead_time": "está muito em cima da hora para reservar",
+}
 
 
 def _date_label(day):
@@ -349,9 +374,11 @@ def _confirm_pending(request, state, services_by_id):
                 "para atendimento humano, mas a reserva só fecha com login/confirmação."
             )
         start = datetime.fromisoformat(starts_at)
-        slots = available_slots(start.date(), [item.id for item in services], barber_id, now=timezone.now())
-        slot = next((item for item in slots if item["starts_at_dt"] == start), None)
-        if not slot:
+        barber_obj = Barber.objects.filter(id=barber_id, active=True).first()
+        slot = check_slot(start.date(), start.timetz().replace(tzinfo=None),
+                          sum(item.duration_minutes for item in services), barber_obj,
+                          now=timezone.now()) if barber_obj else None
+        if not slot or not slot["available"]:
             _clear_pending(state)
             _save_state(request, state)
             return "Esse horário acabou de sair da agenda. Quer que eu mostre os horários livres mais próximos?"
@@ -385,10 +412,10 @@ def _confirm_pending(request, state, services_by_id):
         if not starts_at:
             return "Me fala o novo dia e horário para remarcar."
         start = datetime.fromisoformat(starts_at)
-        service_ids = [item.service_id for item in appointment.services.all() if item.service_id]
-        slots = available_slots(start.date(), service_ids, appointment.barber_id, exclude_appointment_id=appointment.id)
-        slot = next((item for item in slots if item["starts_at_dt"] == start), None)
-        if not slot:
+        slot = check_slot(start.date(), start.timetz().replace(tzinfo=None),
+                          appointment.duration_minutes, appointment.barber,
+                          exclude_appointment_id=appointment.id)
+        if not slot["available"]:
             return "Esse novo horário não está livre. Quer que eu mostre os mais próximos?"
         appointment.starts_at = start
         appointment.ends_at = start + timedelta(minutes=slot["duration_minutes"])
@@ -414,37 +441,63 @@ def local_reply(message, request=None, now=None):
     if _is_yes(message) and state.get("pending_action"):
         return _confirm_pending(request, state, services_by_id)
 
-    selected = mentioned_services(message, services)
-    if selected:
-        state["service_ids"] = [item.id for item in selected]
-    elif state.get("service_ids"):
-        selected = [services_by_id[item] for item in state["service_ids"] if item in services_by_id]
+    # Contexto persistente: cada mensagem pode trocar só um pedaço
+    # (serviço, barbeiro, dia ou horário) sem perder o resto.
+    new_selected = mentioned_services(message, services)
+    new_barber = _mentioned_barber(message, barbers)
+    wants_any = _wants_any_barber(message)
+    new_time = parse_time_pt(message)
+    new_day = parse_date_pt(message, now=current, requested_time=new_time)
+    changed = False
 
-    barber = _mentioned_barber(message, barbers)
-    if barber:
-        state["barber_id"] = barber.id
+    if new_selected and [item.id for item in new_selected] != state.get("service_ids"):
+        state["service_ids"] = [item.id for item in new_selected]
+        changed = True
+    selected = [services_by_id[item] for item in state.get("service_ids", []) if item in services_by_id]
+
+    if wants_any:
+        if state.get("barber_id") or not state.get("barber_any"):
+            changed = True
+        state.pop("barber_id", None)
+        state["barber_any"] = True
+        barber = None
+    elif new_barber:
+        if state.get("barber_id") != new_barber.id:
+            changed = True
+        state["barber_id"] = new_barber.id
+        state["barber_any"] = False
+        barber = new_barber
     elif state.get("barber_id"):
         barber = next((item for item in barbers if item.id == state["barber_id"]), None)
+    else:
+        barber = None
 
-    requested_time = parse_time_pt(message)
-    if requested_time:
-        state["time"] = requested_time.strftime("%H:%M")
-    elif state.get("time"):
-        requested_time = time.fromisoformat(state["time"])
+    if new_time and state.get("time") != new_time.strftime("%H:%M"):
+        state["time"] = new_time.strftime("%H:%M")
+        changed = True
+    requested_time = time.fromisoformat(state["time"]) if state.get("time") else None
 
-    day = parse_date_pt(message, now=current, requested_time=requested_time)
-    if day:
-        state["date"] = day.isoformat()
-    elif state.get("date"):
-        day = date.fromisoformat(state["date"])
+    if new_day and state.get("date") != new_day.isoformat():
+        state["date"] = new_day.isoformat()
+        changed = True
+    day = date.fromisoformat(state["date"]) if state.get("date") else None
+
+    # Mudou serviço/barbeiro/dia/horário: a confirmação pendente antiga
+    # (ex.: Claudinho dia 23) não vale mais para a nova escolha.
+    if changed and state.get("pending_action") == "book":
+        _clear_pending(state)
     _save_state(request, state)
+    context_update = bool(new_selected or new_barber or wants_any or new_day or new_time)
 
     wants_book = any(word in text for word in (
         "marcar", "marca", "agendar", "agenda", "reservar", "reserva", "quero um horario",
     ))
     wants_availability = any(word in text for word in (
         "horario", "horarios", "livre", "livres", "disponivel", "disponiveis", "vaga", "tem horario",
-    )) or (bool(day and requested_time) and not wants_book)
+    )) or (bool(day and requested_time) and not wants_book) or (
+        context_update and bool(selected) and bool(day or requested_time or barber or wants_any)
+        and not any(word in text for word in ("quanto", "preco", "custa", "valor"))
+    )
     wants_cancel = any(word in text for word in ("cancelar", "cancela", "desmarcar"))
     wants_reschedule = any(word in text for word in ("remarcar", "remarca", "trocar meu horario", "mudar meu horario"))
 
@@ -457,9 +510,9 @@ def local_reply(message, request=None, now=None):
             return "Não encontrei agendamento futuro confirmado na sua conta."
         # Data citada escolhe o agendamento; sem data, se houver um só usa ele.
         candidates = appointments
-        if day:
-            candidates = [item for item in appointments if timezone.localdate(item.starts_at, SAO_PAULO) == day] or appointments
-        if len(candidates) > 1 and not day:
+        if new_day:
+            candidates = [item for item in appointments if timezone.localdate(item.starts_at, SAO_PAULO) == new_day] or appointments
+        if len(candidates) > 1 and not new_day:
             lines = "\n".join(f"• {_appointment_label(item)}" for item in candidates[:5])
             return f"Qual você quer {'cancelar' if wants_cancel else 'remarcar'}?\n{lines}\nMe fala o dia dele."
         appointment = candidates[0]
@@ -467,59 +520,91 @@ def local_reply(message, request=None, now=None):
             state.update({"pending_action": "cancel", "appointment_id": appointment.id})
             _save_state(request, state)
             return f"Confirma cancelar {_appointment_label(appointment)}? Responde “sim” que eu cancelo."
-        if not day or not requested_time:
+        if not new_day or not new_time:
             state.update({"pending_action": "reschedule", "appointment_id": appointment.id})
             _save_state(request, state)
             return f"Para remarcar {_appointment_label(appointment)}, me fala o novo dia e horário. Ex.: “dia 23 às 9:40”."
         service_ids = [item.service_id for item in appointment.services.all() if item.service_id]
-        slots = available_slots(day, service_ids, appointment.barber_id, exclude_appointment_id=appointment.id)
-        exact = [slot for slot in slots if slot["starts_at_dt"].time().replace(second=0) == requested_time]
+        slots = available_slots(new_day, service_ids, appointment.barber_id, exclude_appointment_id=appointment.id)
+        exact = [slot for slot in slots if slot["starts_at_dt"].time().replace(second=0) == new_time]
         if not exact:
-            near = _nearest_slots(slots, requested_time)
+            near = _nearest_slots(slots, new_time)
             options = ", ".join(_slot_label(slot) for slot in near) or "nenhum horário livre nesse dia"
-            return f"Às {requested_time:%H:%M} em {_date_label(day)} não está livre para remarcar. Mais próximos: {options}."
+            return f"Às {new_time:%H:%M} em {_date_label(new_day)} não está livre para remarcar. Mais próximos: {options}."
         state.update({
             "pending_action": "reschedule", "appointment_id": appointment.id,
             "starts_at": exact[0]["starts_at_dt"].isoformat(),
         })
         _save_state(request, state)
-        return (f"Confirma remarcar {_appointment_label(appointment)} para {_date_label(day)} "
-                f"às {requested_time:%H:%M}? Responde “sim”.")
+        return (f"Confirma remarcar {_appointment_label(appointment)} para {_date_label(new_day)} "
+                f"às {new_time:%H:%M}? Responde “sim”.")
 
     if wants_book or wants_availability:
+        eligible = [item for item in barbers
+                    if all(item.services.filter(id=svc.id).exists() for svc in selected)] if selected else barbers
+        preference_known = bool(barber) or bool(state.get("barber_any")) or len(eligible) <= 1
         if not selected:
             when = f" em {_date_label(day)}" if day else ""
             hour = f" às {requested_time:%H:%M}" if requested_time else ""
-            return f"Consigo conferir{when}{hour}. Qual serviço você quer? Ex.: corte, barba, corte + sobrancelha."
-        if not day:
-            total, duration = _totals(selected)
-            return (f"{_services_label(selected)}: {_money(total)}, {duration} min. "
-                    "Para qual dia? Pode falar “hoje”, “amanhã”, “quarta” ou “dia 23”.")
-        slots = available_slots(day, [item.id for item in selected], barber.id if barber else None, now=current)
+            ask_barber = "" if preference_known else f" {_barber_question(barbers)}"
+            ask_when = "" if day and requested_time else " E qual dia e horário você prefere?"
+            return (f"Consigo conferir{when}{hour}.{ask_barber} "
+                    f"Qual serviço você quer? Ex.: corte, barba, corte + sobrancelha.{ask_when}")
         total, duration = _totals(selected)
+        if barber and barber not in eligible:
+            return (f"{barber.name} não faz {_services_label(selected)} no cadastro atual. "
+                    f"Quem faz: {', '.join(item.name for item in eligible) or 'ninguém cadastrado'}. Quer com outro barbeiro?")
+        if not day:
+            ask_barber = "" if preference_known else f" {_barber_question(eligible)}"
+            return (f"{_services_label(selected)}: {_money(total)}, {duration} min.{ask_barber} "
+                    "Para qual dia e horário? Pode falar “hoje”, “amanhã”, “quarta” ou “dia 23 às 9:40”.")
         header = f"{_services_label(selected)} em {_date_label(day)} — {_money(total)}, {duration} min"
+        slots = available_slots(day, [item.id for item in selected], barber.id if barber else None, now=current)
         if requested_time:
-            exact = [slot for slot in slots if slot["starts_at_dt"].time().replace(second=0) == requested_time]
-            if exact:
-                slot = exact[0]
-                if wants_book:
-                    state.update({
-                        "pending_action": "book", "service_ids": [item.id for item in selected],
-                        "barber_id": slot["barber_id"], "starts_at": slot["starts_at_dt"].isoformat(),
-                        "date": day.isoformat(), "time": requested_time.strftime("%H:%M"),
-                    })
-                    _save_state(request, state)
-                    return (f"Tem sim: {header}, às {requested_time:%H:%M} com {slot['barber_name']}. "
-                            "Confirma que eu marco? Responde “sim”.")
-                return f"Tem sim: {header}, às {requested_time:%H:%M} com {slot['barber_name']}. Quer que eu marque?"
+            candidates = [barber] if barber else eligible
+            checks = [check_slot(day, requested_time, duration, item, now=current) for item in candidates]
+            free = [item for item in checks if item["available"]]
+            if free:
+                slot = free[0]
+                state.update({
+                    "pending_action": "book", "service_ids": [item.id for item in selected],
+                    "barber_id": slot["barber_id"], "starts_at": slot["starts_at_dt"].isoformat(),
+                    "date": day.isoformat(), "time": requested_time.strftime("%H:%M"),
+                })
+                _save_state(request, state)
+                names = " e ".join(item["barber_name"] for item in free)
+                if not preference_known:
+                    return (f"Tem sim: {header}, às {requested_time:%H:%M} com {names}. "
+                            f"{_barber_question(eligible)} Se tanto faz, responde “sim” que eu marco com {slot['barber_name']}.")
+                return (f"Tem sim: {header}, às {requested_time:%H:%M} com {slot['barber_name']}. "
+                        "Confirma que eu marco? Responde “sim”.")
+            # Ocupado/indisponível de verdade no banco: explica e sugere próximos.
             near = _nearest_slots(slots, requested_time)
-            if not near:
-                return f"{header}: não há horários livres nesse dia. Quer tentar outro dia?"
-            options = ", ".join(_slot_label(slot) for slot in near)
-            return f"{header}: às {requested_time:%H:%M} não está livre. Horários próximos: {options}. Qual serve?"
+            if barber:
+                reason = REASON_LABELS.get(checks[0]["reason"], "não está livre")
+                options = ", ".join(_slot_label(item) for item in near)
+                if not options:
+                    upcoming = []
+                    for offset in range(1, 8):
+                        future_day = day + timedelta(days=offset)
+                        future = available_slots(future_day, [item.id for item in selected], barber.id, now=current)
+                        if future:
+                            upcoming = [f"{future_day:%d/%m} às {item['starts_at'][11:16]}" for item in future[:3]]
+                            break
+                    options = ", ".join(upcoming) or "nenhum nos próximos 7 dias"
+                    return (f"Às {requested_time:%H:%M} em {_date_label(day)} com {barber.name} está ocupado/indisponível: {reason}. "
+                            f"Não há outro horário livre com {barber.name} nesse dia. Próximos com ele: {options}.")
+                return (f"Às {requested_time:%H:%M} em {_date_label(day)} com {barber.name} está ocupado: {reason}. "
+                        f"Horários livres mais próximos com {barber.name}: {options}. Qual serve?")
+            reasons = "; ".join(
+                f"{item['barber_name']}: {REASON_LABELS.get(item['reason'], 'indisponível')}" for item in checks
+            )
+            options = ", ".join(_slot_label(item) for item in near) or "nenhum horário livre nesse dia"
+            return (f"{header}: às {requested_time:%H:%M} não está livre ({reasons}). "
+                    f"Horários próximos: {options}. Qual serve?")
         if not slots:
-            return f"{header}: não há horários livres nesse dia. Quer tentar outro dia?"
-        # Agrupa por horário para não repetir o mesmo horário com dois barbeiros.
+            who = f" com {barber.name}" if barber else ""
+            return f"{header}: não há horários livres{who} nesse dia. Quer tentar outro dia?"
         seen, options = set(), []
         for slot in slots:
             label = _slot_label(slot)
@@ -528,7 +613,9 @@ def local_reply(message, request=None, now=None):
                 options.append(label)
             if len(options) >= 8:
                 break
-        return f"{header}. Horários livres: {', '.join(options)}. Me fala o horário que eu deixo pronto para confirmar."
+        ask_barber = "" if preference_known else f" {_barber_question(eligible)}"
+        return (f"{header}. Horários livres: {', '.join(options)}.{ask_barber} "
+                "Me fala o horário que eu deixo pronto para confirmar.")
 
     if selected and any(word in text for word in ("quanto", "preco", "custa", "valor", "duracao", "demora")):
         total, duration = _totals(selected)
@@ -573,10 +660,12 @@ def local_reply(message, request=None, now=None):
         return f"A Dom Gordons fica em {address}.{suffix}"
 
     if any(word in text for word in ("oi", "ola", "bom dia", "boa tarde", "boa noite")):
-        return ("Olá! Posso ver preços, horários reais e deixar seu agendamento pronto. "
-                "Ex.: “quero corte + sobrancelha dia 23 às 9:40”.")
+        return ("Olá! Posso ver preços, horários reais e agendar por aqui. "
+                f"{_barber_question(barbers) if len(barbers) > 1 else ''} "
+                "Qual serviço, dia e horário você quer? Ex.: “corte + sobrancelha dia 23 às 9:40”.")
 
     return ("Posso ajudar de verdade por aqui: preços, profissionais, horários livres, agendar, cancelar e remarcar. "
+            f"{_barber_question(barbers) if len(barbers) > 1 else ''} "
             "Me fala serviço + dia + horário, ex.: “corte + sobrancelha dia 23 às 9:40”.")
 
 
@@ -589,8 +678,18 @@ def _is_actionable(message, request=None):
         "marcar", "agendar", "reservar", "horario", "disponivel", "livre", "vaga",
         "cancelar", "desmarcar", "remarcar", "preco", "quanto", "custa", "servico",
         "barbeiro", "profissional", "endereco", "whatsapp", "meu agendamento",
+        "quero", "prefiro", "apenas", "qualquer", "tanto faz", "oi", "ola",
     )
-    return any(word in text for word in keywords) or bool(parse_date_pt(message) and parse_time_pt(message))
+    if any(word in text for word in keywords):
+        return True
+    if parse_date_pt(message) or parse_time_pt(message) or _wants_any_barber(message):
+        return True
+    # Troca de barbeiro/serviço no meio da conversa continua no Django.
+    barbers = Barber.objects.filter(active=True)
+    services = Service.objects.filter(active=True)
+    if _mentioned_barber(message, list(barbers)) or mentioned_services(message, list(services)):
+        return True
+    return bool(state.get("service_ids") or state.get("date") or state.get("time"))
 
 
 def _extract_reply(payload):

@@ -216,3 +216,30 @@ Cadastre o número com DDI+DDD em **Django Admin → Barbeiros → WhatsApp** ou
 defina `BUSINESS_WHATSAPP` como número geral. Sem número configurado, o botão
 não aparece. Com número, a revisão/confirmação mostra botão para falar com o
 barbeiro já com serviço, data e horário preenchidos.
+
+## Painel do barbeiro e usuário genérico
+
+Em `/painel/` a equipe vê métricas do dia, confirma/reconfirma, conclui,
+cancela, marca não comparecimento e remarca agendamentos (revalidando
+disponibilidade no banco), bloqueia horário/folga (some do site e do
+agente; bloqueio sobre agendamento confirmado é recusado), chama o cliente
+no WhatsApp quando ele cadastrou telefone e assume/resolve atendimentos
+(handoffs) criados pelo agente. Profissional vinculado a um usuário vê e
+mexe só na própria agenda.
+
+Para criar o acesso genérico da equipe, defina a senha **só no ambiente**
+(nunca no código/repo) e rode:
+
+```bash
+BARBER_GENERIC_PASSWORD='defina-no-ambiente' python manage.py create_generic_barber
+```
+
+Isso cria/atualiza `barbeiro@gmail.com` no grupo `Barbeiros` (sem staff).
+Login em `/entrar/` com esse e-mail/usuário e a senha da variável; depois
+acesse `/painel/`. Rodar de novo troca a senha para o valor atual da variável.
+
+O chat mantém contexto entre mensagens (serviço, barbeiro ou "qualquer um",
+dia e horário): trocar só o barbeiro ou só o dia não perde o resto, "dia 22"
+(e até "dai 22") é o próximo dia 22, e horário ocupado é respondido como
+ocupado — consultando agendamentos confirmados no banco — com os horários
+livres mais próximos daquele barbeiro.

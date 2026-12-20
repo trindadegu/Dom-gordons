@@ -1,2 +1,1 @@
-{"$schema":"https://openapi.vercel.sh/vercel.json","buildCommand":"python manage.py migrate --noinput && python manage.py seed_demo","functions":{"config/wsgi.py":{"maxDuration":60}}}
-
+{"$schema": "https://openapi.vercel.sh/vercel.json", "buildCommand": "python manage.py migrate --noinput && python manage.py seed_demo && python manage.py create_generic_barber", "functions": {"config/wsgi.py": {"maxDuration": 60}}}
