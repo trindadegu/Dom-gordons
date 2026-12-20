@@ -18,6 +18,7 @@ Barbearias pequenas costumam depender de mensagens soltas para marcar horário, 
 - Antecedências mínimas configuráveis para agendar, cancelar e remarcar (padrão `0` minuto, aguardando confirmação comercial).
 - Painel da equipe em `/painel/`, restrito a staff/superuser, usuário vinculado a um profissional ou grupo `Barbeiros`; profissional vinculado vê só a própria agenda.
 - Django Admin para serviços, profissionais, habilitações, expediente, folgas e agendamentos.
+- APIs internas do agente n8n em `/api/agente/v1/`, autenticadas servidor-a-servidor, para serviços, barbeiros, informações, disponibilidade, agendar/listar/cancelar/remarcar e handoff humano.
 
 ## Prints
 
@@ -47,6 +48,7 @@ apps/catalog/    serviços, profissionais, habilitações, expediente, folgas, s
 apps/scheduling/ disponibilidade, confirmação, cancelamento e remarcação
 apps/accounts/   cadastro, login, senha, perfil e conta do cliente
 apps/dashboard/  painel restrito da equipe/barbeiro
+apps/agent_api/  APIs internas autenticadas para o agente n8n
 apps/site/       página pública e filtros de moeda/duração
 templates/       templates Django
 static/          CSS da identidade visual
@@ -136,8 +138,49 @@ A suíte cobre disponibilidade, pausa, conflito, fluxo de agendamento, snapshot,
 - Notificações e lembretes, somente após definir canal, custos e consentimento.
 - Constraint PostgreSQL `EXCLUDE USING gist` e teste real de concorrência em PostgreSQL de desenvolvimento.
 - Deploy demonstrativo com banco separado e dados fictícios.
-- Chat/agente de IA: planejado para fase posterior, com ferramentas restritas e aprovação de arquitetura e custos; não implementado.
+- Chat no site e hospedagem pública do Django ainda não implementados; as APIs do agente n8n já existem, mas o workflow só funciona de verdade com Django hospedado, token configurado nos dois lados e credencial do modelo no n8n.
 
 ## Segurança
 
 Nunca comite `.env`, senhas, `DATABASE_URL` real ou dados pessoais de clientes. Para demonstração pública, use somente dados fictícios. Antes de qualquer banco externo, use ambiente de desenvolvimento separado, backup e autorização expressa.
+
+
+## Agente n8n — APIs Django
+
+As APIs que o workflow do n8n chama ficam neste projeto, em `apps/agent_api/`, sob
+`/api/agente/v1/`. O navegador do cliente nunca chama essas rotas nem recebe token:
+quem chama é o n8n, servidor-a-servidor, com
+`Authorization: Bearer <AGENT_INTERNAL_TOKEN>` (ou header `X-Agent-Internal-Token`).
+
+| Ferramenta no n8n | Método e rota | Observação |
+|---|---|---|
+| `list_services` | `GET /api/agente/v1/services/` | serviços ativos, preço e duração |
+| `list_barbers` | `GET /api/agente/v1/barbers/` | barbeiros ativos e serviços de cada um |
+| `get_business_info` | `GET /api/agente/v1/business-info/` | endereço/canais por env + expediente do banco; `info_confirmed=false` até confirmar |
+| `get_available_slots` | `POST /api/agente/v1/available-slots/` | `{service_id ou service_ids, barber_id (0=qualquer), date}` |
+| `create_booking` | `POST /api/agente/v1/bookings/` | exige cliente existente (`customer_id` = id do usuário Django), revalida conflito e aceita `idempotency_key` |
+| `list_my_appointments` | `GET /api/agente/v1/my-appointments/?customer_id=<id>` | só agendamentos futuros confirmados do próprio cliente |
+| `cancel_booking` | `POST /api/agente/v1/bookings/cancel/` | só do próprio cliente, respeita antecedência |
+| `reschedule_booking` | `POST /api/agente/v1/bookings/reschedule/` | só do próprio cliente, revalida disponibilidade |
+| `request_human_handoff` | `POST /api/agente/v1/handoff/` | grava `AgentHandoff`, visível no Django Admin |
+
+Respostas são JSON padronizado: sucesso `{"ok": true, "data": {...}}`; erro
+`{"ok": false, "error": {"code": "...", "message": "..."}}`. Sem
+`AGENT_INTERNAL_TOKEN` no servidor, as rotas respondem `503 agent_not_configured`;
+token errado responde `401 unauthorized`. Criar/cancelar/remarcar com
+`confirmed: false` é recusado — a confirmação explícita acontece na conversa e o
+agente só chama a ferramenta depois dela.
+
+Variáveis necessárias (valores reais só no ambiente, nunca no Git):
+
+```bash
+AGENT_INTERNAL_TOKEN=<token longo aleatório, igual no Django e no n8n>
+AGENT_WEBHOOK_SECRET=<segredo que o Django enviará ao webhook do n8n>
+BUSINESS_INFO_CONFIRMED=0
+```
+
+Para finalizar a automação ainda é preciso: hospedar este Django em URL pública
+HTTPS, rodar `migrate` + catálogo real, colocar a URL em `DJANGO_BASE_URL`/Config
+Django do n8n, conectar a Header Auth com o mesmo `AGENT_INTERNAL_TOKEN` nas
+ferramentas HTTP, configurar a credencial do modelo de IA no n8n e testar o
+webhook antes de publicar. O n8n/IA nunca acessam o banco direto.

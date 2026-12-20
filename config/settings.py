@@ -82,6 +82,7 @@ INSTALLED_APPS = [
     "apps.scheduling",
     "apps.site",
     "apps.dashboard",
+    "apps.agent_api",
 ]
 
 MIDDLEWARE = [
@@ -159,3 +160,21 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 LOGIN_URL = "/entrar/"
 LOGIN_REDIRECT_URL = "/conta/"
 LOGOUT_REDIRECT_URL = "/"
+
+
+# Agente n8n (servidor-a-servidor). Valores reais só no ambiente, nunca no Git.
+# AGENT_INTERNAL_TOKEN: n8n -> Django, header Authorization: Bearer <token>.
+# AGENT_WEBHOOK_SECRET: Django -> n8n, header x-agent-secret (usado quando o
+# chat do site chamar o webhook do n8n; as APIs abaixo não expõem esse valor).
+AGENT_INTERNAL_TOKEN = os.getenv("AGENT_INTERNAL_TOKEN", "")
+AGENT_WEBHOOK_SECRET = os.getenv("AGENT_WEBHOOK_SECRET", "")
+AGENT_API_RATE_LIMIT_PER_MINUTE = _env_int("AGENT_API_RATE_LIMIT_PER_MINUTE", 120)
+
+# Informações públicas devolvidas ao agente. Só marque confirmado após a
+# barbearia validar endereço, canais e expediente reais.
+BUSINESS_NAME = os.getenv("BUSINESS_NAME", "Dom Gordons")
+BUSINESS_ADDRESS = os.getenv("BUSINESS_ADDRESS", "R. Caiçara do Rio do Vento, 322 - Parque Cisper")
+BUSINESS_PHONE = os.getenv("BUSINESS_PHONE", "")
+BUSINESS_EMAIL = os.getenv("BUSINESS_EMAIL", "")
+BUSINESS_WHATSAPP = os.getenv("BUSINESS_WHATSAPP", "")
+BUSINESS_INFO_CONFIRMED = _env_bool("BUSINESS_INFO_CONFIRMED", default=False)
