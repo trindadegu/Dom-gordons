@@ -192,6 +192,11 @@ O balão **Tirar dúvida** aparece em todas as páginas e chama `POST /chat/mens
 no próprio Django (com CSRF e rate limit). Para testar **sem n8n**, deixe
 `N8N_AGENT_WEBHOOK_URL` vazio: o fallback local responde serviços, preços,
 profissionais, endereço/expediente e horários livres usando o banco atual.
+Ele entende pt-BR como “corte mais sobrancelha no dia 23 às 9:40”: “dia 23”
+é o próximo dia 23 a partir da data atual em America/Sao_Paulo, serviços
+combinados preferem combo cadastrado, disponibilidade é real e o fluxo pede
+confirmação antes de agendar/cancelar/remarcar. Sem login, deixa a seleção
+pronta e pede entrar/criar conta, sem inventar cadastro.
 
 Para usar o agente n8n, configure no ambiente do Django:
 
@@ -200,7 +205,8 @@ N8N_AGENT_WEBHOOK_URL=https://SEU-N8N/webhook/dom-gordons-agente
 AGENT_WEBHOOK_SECRET=<mesmo segredo da Header Auth do webhook>
 ```
 
-O Django envia `conversation_id`, `customer_id`, `channel` e `message`
+O Django envia `conversation_id`, `customer_id`, `channel`, `message`,
+`current_datetime`, `current_date`, `timezone`, `date_interpretation` e `chat_state`
 servidor-a-servidor com header `x-agent-secret`; se o n8n falhar, volta ao
 fallback local. Nenhum segredo vai para o navegador.
 

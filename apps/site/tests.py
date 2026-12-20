@@ -65,3 +65,69 @@ class ChatTests(TestCase):
         empty = Barber(name="Sem número")
         with override_settings(BUSINESS_WHATSAPP=""):
             self.assertEqual(barber_whatsapp_url(empty, "Olá"), "")
+
+
+class SmartChatDecemberTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        from datetime import time as dtime
+        from apps.catalog.models import WorkingHours
+        cls.combo = Service.objects.create(
+            name="Corte & Sobrancelha", price_cents=6500, duration_minutes=40, category="Combos"
+        )
+        cls.corte = Service.objects.create(
+            name="Corte", price_cents=5000, duration_minutes=40, category="Cabelo"
+        )
+        cls.barber = Barber.objects.create(name="Gustavo")
+        for service in (cls.combo, cls.corte):
+            BarberService.objects.create(barber=cls.barber, service=service)
+        for weekday in range(7):
+            WorkingHours.objects.create(
+                barber=cls.barber, weekday=weekday, opens_at=dtime(9), closes_at=dtime(19),
+                break_start=dtime(12), break_end=dtime(13), is_open=True,
+            )
+
+    def test_parser_dia_23_em_dezembro_nao_vira_outubro(self):
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        from apps.site.chat import parse_date_pt, parse_time_pt
+        now = datetime(2026, 12, 20, 15, 6, tzinfo=ZoneInfo("America/Sao_Paulo"))
+        self.assertEqual(parse_date_pt("dia 23", now=now).isoformat(), "2026-12-23")
+        self.assertEqual(parse_date_pt("23/12", now=now).isoformat(), "2026-12-23")
+        self.assertEqual(parse_date_pt("quarta", now=now).isoformat(), "2026-12-23")
+        self.assertEqual(parse_time_pt("às 9:40").strftime("%H:%M"), "09:40")
+
+    @override_settings(N8N_AGENT_WEBHOOK_URL="", AGENT_WEBHOOK_SECRET="")
+    def test_conversa_citada_corte_sobrancelha_dia_23_0940(self):
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        fixed = datetime(2026, 12, 20, 15, 6, tzinfo=ZoneInfo("America/Sao_Paulo"))
+        with patch("apps.site.chat._local_now", lambda now=None: fixed):
+            first = self.client.post(
+                "/chat/mensagem/",
+                {"message": "eu gostaria de marca um corte mais sobrancelha no dia 23 as 9:40"},
+            ).json()
+            second = self.client.post(
+                "/chat/mensagem/", {"message": "tem horario as 9:40 dia 23?"}
+            ).json()
+        self.assertIn("23/12/2026", first["reply"])
+        self.assertIn("09:40", first["reply"])
+        self.assertIn("Corte & Sobrancelha", first["reply"])
+        self.assertIn("R$ 65,00", first["reply"])
+        self.assertNotIn("outubro", first["reply"].lower())
+        self.assertIn("Tem sim", second["reply"])
+        self.assertIn("23/12/2026", second["reply"])
+
+    @override_settings(N8N_AGENT_WEBHOOK_URL="", AGENT_WEBHOOK_SECRET="")
+    def test_confirmacao_anonima_pede_login_sem_inventar_cadastro(self):
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        fixed = datetime(2026, 12, 20, 15, 6, tzinfo=ZoneInfo("America/Sao_Paulo"))
+        with patch("apps.site.chat._local_now", lambda now=None: fixed):
+            self.client.post(
+                "/chat/mensagem/",
+                {"message": "quero marcar corte + sobrancelha dia 23 às 9:40"},
+            )
+            reply = self.client.post("/chat/mensagem/", {"message": "sim"}).json()["reply"]
+        self.assertIn("entre ou crie sua conta", reply)
+        self.assertIn("23/12/2026", reply)
