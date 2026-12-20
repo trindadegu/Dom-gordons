@@ -9,7 +9,7 @@
   {% if error %}<div class="notice error" role="alert">{{ error }}</div>{% endif %}
 
   <div class="booking-layout">
-    <form method="post" class="booking-form" aria-describedby="booking-help">
+    <form method="post" class="booking-form" data-preserve-scroll aria-describedby="booking-help">
       {% csrf_token %}
       <p id="booking-help" class="muted">Você pode marcar mais de um serviço; duração e total são somados automaticamente.</p>
       {% for group in service_groups %}

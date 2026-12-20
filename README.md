@@ -138,7 +138,7 @@ A suíte cobre disponibilidade, pausa, conflito, fluxo de agendamento, snapshot,
 - Notificações e lembretes, somente após definir canal, custos e consentimento.
 - Constraint PostgreSQL `EXCLUDE USING gist` e teste real de concorrência em PostgreSQL de desenvolvimento.
 - Deploy demonstrativo com banco separado e dados fictícios.
-- Chat no site e hospedagem pública do Django ainda não implementados; as APIs do agente n8n já existem, mas o workflow só funciona de verdade com Django hospedado, token configurado nos dois lados e credencial do modelo no n8n.
+- Chat no site implementado com fallback local sem n8n; para usar n8n, configurar webhook/segredo e credencial do modelo.
 
 ## Segurança
 
@@ -184,3 +184,29 @@ HTTPS, rodar `migrate` + catálogo real, colocar a URL em `DJANGO_BASE_URL`/Conf
 Django do n8n, conectar a Header Auth com o mesmo `AGENT_INTERNAL_TOKEN` nas
 ferramentas HTTP, configurar a credencial do modelo de IA no n8n e testar o
 webhook antes de publicar. O n8n/IA nunca acessam o banco direto.
+
+
+## Chat no site, com ou sem n8n
+
+O balão **Tirar dúvida** aparece em todas as páginas e chama `POST /chat/mensagem/`
+no próprio Django (com CSRF e rate limit). Para testar **sem n8n**, deixe
+`N8N_AGENT_WEBHOOK_URL` vazio: o fallback local responde serviços, preços,
+profissionais, endereço/expediente e horários livres usando o banco atual.
+
+Para usar o agente n8n, configure no ambiente do Django:
+
+```bash
+N8N_AGENT_WEBHOOK_URL=https://SEU-N8N/webhook/dom-gordons-agente
+AGENT_WEBHOOK_SECRET=<mesmo segredo da Header Auth do webhook>
+```
+
+O Django envia `conversation_id`, `customer_id`, `channel` e `message`
+servidor-a-servidor com header `x-agent-secret`; se o n8n falhar, volta ao
+fallback local. Nenhum segredo vai para o navegador.
+
+## WhatsApp do barbeiro
+
+Cadastre o número com DDI+DDD em **Django Admin → Barbeiros → WhatsApp** ou
+defina `BUSINESS_WHATSAPP` como número geral. Sem número configurado, o botão
+não aparece. Com número, a revisão/confirmação mostra botão para falar com o
+barbeiro já com serviço, data e horário preenchidos.

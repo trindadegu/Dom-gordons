@@ -29,6 +29,10 @@ class Barber(models.Model):
         related_name="barber_profile", verbose_name="usuário vinculado",
     )
     name = models.CharField(max_length=120)
+    whatsapp = models.CharField(
+        max_length=32, blank=True,
+        help_text="WhatsApp do barbeiro com DDI e DDD. Vazio usa BUSINESS_WHATSAPP.",
+    )
     bio = models.TextField(blank=True)
     photo = models.ImageField(upload_to="barbers/", blank=True, null=True)
     active = models.BooleanField(default=True)

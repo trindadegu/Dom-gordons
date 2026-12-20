@@ -20,6 +20,7 @@
     <p class="grand-total"><span>Total</span><strong>{{ appointment.total_cents|brl }}</strong></p>
   </div>
   <div class="hero-actions">
+    {% if whatsapp_url %}<a class="button button-whatsapp" href="{{ whatsapp_url }}" target="_blank" rel="noopener">Confirmar com {{ appointment.barber.name }} no WhatsApp</a>{% endif %}
     <a class="button button-primary" href="/conta/">Ir para minha conta</a>
     <a class="button button-ghost" href="/">Voltar ao início</a>
   </div>

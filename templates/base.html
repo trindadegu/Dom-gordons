@@ -37,5 +37,24 @@
     <span>DOM GORDONS</span>
     <span>{{ address|default:'R. Caiçara do Rio do Vento, 322 - Parque Cisper' }}</span>
   </footer>
+  <section class="chat-widget" aria-label="Assistente Dom Gordons">
+    <button class="chat-toggle" type="button" aria-expanded="false" aria-controls="chat-panel">
+      <span aria-hidden="true">✦</span> Tirar dúvida
+    </button>
+    <div class="chat-panel" id="chat-panel" hidden>
+      <div class="chat-head"><div><strong>Assistente Dom Gordons</strong><small>Serviços, preços e horários</small></div>
+      <button class="chat-close" type="button" aria-label="Fechar chat">×</button></div>
+      <div class="chat-messages" aria-live="polite">
+        <p class="chat-msg chat-msg-agent">Olá! Pergunte sobre serviços, preços, profissionais ou horários livres.</p>
+      </div>
+      <form class="chat-form" data-chat-url="{% url 'site:chat_message' %}">
+        {% csrf_token %}
+        <label class="sr-only" for="chat-input">Sua pergunta</label>
+        <input id="chat-input" name="message" maxlength="600" autocomplete="off" placeholder="Ex.: quanto custa o corte?" required>
+        <button type="submit">Enviar</button>
+      </form>
+    </div>
+  </section>
+  <script src="{% static 'js/site.js' %}" defer></script>
 </body>
 </html>

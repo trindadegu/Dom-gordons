@@ -13,6 +13,7 @@ from django.views.decorators.http import require_POST
 from apps.catalog.models import Barber, Service
 from .models import Appointment, AppointmentService
 from .services import available_slots, has_minimum_lead, lead_time_label
+from .whatsapp import appointment_whatsapp_url, slot_whatsapp_url
 
 
 def _group_services(services):
@@ -105,6 +106,7 @@ def _confirm_draft(request: HttpRequest) -> HttpResponse:
     messages.success(request, "Agendamento confirmado.")
     return render(request, "scheduling/confirmed.html", {
         "appointment": appointment, "services": services,
+        "whatsapp_url": appointment_whatsapp_url(appointment),
     })
 
 
@@ -159,10 +161,12 @@ def booking_start(request: HttpRequest) -> HttpResponse:
         "barber_id": matching["barber_id"],
         "starts_at": matching["starts_at"],
     }
-    selected = Service.objects.filter(id__in=service_ids_int, active=True)
+    selected = list(Service.objects.filter(id__in=service_ids_int, active=True))
+    barber = Barber.objects.filter(id=matching["barber_id"], active=True).first()
     return render(request, "scheduling/confirm.html", {
         "slot": matching, "services": selected,
         "requires_login": not request.user.is_authenticated,
+        "whatsapp_url": slot_whatsapp_url(barber, matching, selected) if barber else "",
     })
 
 

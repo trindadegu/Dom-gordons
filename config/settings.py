@@ -169,6 +169,10 @@ LOGOUT_REDIRECT_URL = "/"
 AGENT_INTERNAL_TOKEN = os.getenv("AGENT_INTERNAL_TOKEN", "")
 AGENT_WEBHOOK_SECRET = os.getenv("AGENT_WEBHOOK_SECRET", "")
 AGENT_API_RATE_LIMIT_PER_MINUTE = _env_int("AGENT_API_RATE_LIMIT_PER_MINUTE", 120)
+# Chat do site: com URL+segredo usa n8n; sem eles usa fallback local do Django.
+N8N_AGENT_WEBHOOK_URL = os.getenv("N8N_AGENT_WEBHOOK_URL", "")
+AGENT_CHAT_TIMEOUT_SECONDS = _env_int("AGENT_CHAT_TIMEOUT_SECONDS", 12) or 12
+AGENT_CHAT_RATE_LIMIT_PER_MINUTE = _env_int("AGENT_CHAT_RATE_LIMIT_PER_MINUTE", 20)
 
 # Informações públicas devolvidas ao agente. Só marque confirmado após a
 # barbearia validar endereço, canais e expediente reais.

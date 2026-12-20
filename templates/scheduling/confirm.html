@@ -31,6 +31,7 @@
       <form method="post" class="confirm-actions">
         {% csrf_token %}
         <button class="button button-primary" name="action" value="confirm">Confirmar agendamento</button>
+        {% if whatsapp_url %}<a class="button button-whatsapp" href="{{ whatsapp_url }}" target="_blank" rel="noopener">Falar com o barbeiro no WhatsApp</a>{% endif %}
         <a class="button button-ghost" href="/agendar/">Escolher outro horário</a>
       </form>
     {% endif %}

@@ -12,7 +12,7 @@ class ServiceAdmin(admin.ModelAdmin):
 
 @admin.register(Barber)
 class BarberAdmin(admin.ModelAdmin):
-    list_display = ("name", "user", "active")
+    list_display = ("name", "whatsapp", "user", "active")
     list_filter = ("active",)
     search_fields = ("name", "user__username", "user__email")
     autocomplete_fields = ("user",)
